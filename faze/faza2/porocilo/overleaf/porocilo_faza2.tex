@@ -1,0 +1,140 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[slovene]{babel}
+\usepackage[margin=2.25cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,siunitx}
+\usepackage{caption}
+\sisetup{output-decimal-marker={,},group-separator={\,},group-minimum-digits=4}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\raggedbottom
+\input{podatki.tex}
+% Če so v mapi slike vse tri slike iz ParaView, uporabimo te.
+% Sicer izrecno navedemo, da gre za kontrolni izris VTK v matplotlib.
+\newif\ifparaview
+\paraviewfalse
+\IfFileExists{slike/paraview_GS.png}{%
+  \IfFileExists{slike/paraview_Jacobi.png}{%
+    \IfFileExists{slike/paraview_razlika.png}{\paraviewtrue}{}%
+  }{}%
+}{}
+\begin{document}
+{\small Univerza v Ljubljani, Fakulteta za strojništvo \hfill Napredna računalniška orodja}\par
+\smallskip
+{\centering
+{\LARGE\bfseries Izračun porazdelitve temperature\\ v prerezu hlajene turbinske lopatice\par}
+{\large Poročilo druge faze: računsko jedro v C++\par}
+\smallskip
+{\normalsize \textbf{Jaka Jaki}\quad Vpisna številka 23241186\par}
+}
+
+\section{Namen in zgradba računskega jedra}
+Obravnavamo dvodimenzionalni stacionarni prevod toplote v lopatici iz nikljeve superzlitine z osmimi hladilnimi kanali. S konstantno prevodnostjo \(k=\SI{22}{\watt\per\metre\per\kelvin}\) in metodo končnih razlik smo v prvi fazi sestavili sistem \(AT=b\). V drugi fazi smo v C++ implementirali dva serijska iterativna reševalnika, izmerili čas reševanja in zapisali temperaturo v VTK.
+
+Razred \texttt{Mreza} prebere \(N\) vozlišč in \(M\) štirikotnih celic iz originalne ASCII datoteke. Razred \texttt{MatrikaCSR} prebere binarni sistem iz prve faze. Format vsebuje zaporedje \(N,\mathrm{nnz}\) (oba uint64), \texttt{row\_ptr} (\(N+1\) uint64), \texttt{col\_idx} (\(\mathrm{nnz}\) uint32), \texttt{values} (\(\mathrm{nnz}\) double) in \(b\) (\(N\) double), v little-endian zapisu. Bralnik preveri velikost datoteke, odmike, stolpce in diagonalo. Mreža in sistem uporabljata isti ničelni indeks vozlišča. Matrika r3 bi v gosti obliki zavzela približno \SI{759}{\giga\byte}, njen CSR sistem pa le \SI{23.3}{\mega\byte}.
+
+\section{Iterativni metodi}
+Za vrstico \(i\) sistema velja \(a_{ii}T_i=b_i-\sum_{j\ne i}a_{ij}T_j\).
+Jacobijeva metoda nov približek v celoti računa iz prejšnjega:
+\begin{equation}
+T_i^{(k+1)}=\frac{1}{a_{ii}}\left(b_i-\sum_{j\ne i}a_{ij}T_j^{(k)}\right).
+\label{eq:j}
+\end{equation}
+Za staro in novo temperaturo potrebujemo dva vektorja, ki ju ob koncu iteracije zamenjamo. Gauss-Seidlova metoda že posodobljene vrednosti uporablja takoj:
+\begin{equation}
+T_i^{(k+1)}=\frac{1}{a_{ii}}\left(b_i-\sum_{j<i}a_{ij}T_j^{(k+1)}
+-\sum_{j>i}a_{ij}T_j^{(k)}\right).
+\label{eq:gs}
+\end{equation}
+Pri tem zadošča en vektor \(T\). Reševalnika delujeta na CSR brez diagonalnih elementov, pri čemer inverz diagonale izračunamo enkrat. Ob štirih sosedih je vsota eksplicitno razpisana, sicer se izvede splošna zanka. Pomnilniška zahtevnost ostane \(O(N+\mathrm{nnz})\); en prehod po vrsticah zahteva \(O(\mathrm{nnz})\) operacij.
+
+\newpage
+\section{Kriterij ustavitve in čas reševanja}
+Pri obeh metodah je \(T^{(0)}=0\). V skladu z razdelkom 5.2 posodobljenih navodil (v3) iteracije ustavimo, ko
+\begin{equation}
+d_k=\max_i\left|T_i^{(k+1)}-T_i^{(k)}\right|\leq
+10^{-6}\,\si{\degreeCelsius}.
+\label{eq:tol}
+\end{equation}
+Preverjanje izvedemo vsako iteracijo. Če po petih milijonih iteracij kriterij ni dosežen, program sporoči nekonvergenco. Po koncu izračunamo še ostanek \(r=\|b-AT\|_\infty\), pri čemer uporabimo izvirni CSR. Ostanek iz splošnega opisa v razdelku 2.6 ni enak kriteriju~\eqref{eq:tol}; majhen \(d_k\) še ne zagotavlja enako majhne napake temperature.
+
+\subsection{Meritve na različnih gostotah mreže}
+Program smo prevedli z g++ 16.2.0 (\texttt{-std=c++17 -O3}) in izvajali serijsko na računalniku z AMD Ryzen 5 4600H, Windows. S \texttt{std::chrono::steady\_clock} smo merili čas iteracijskih blokov brez branja, zapisa datotek, priprave podatkov, alokacij začetnih vektorjev, izpisa napredka in končnega ostanka. Vsako metodo smo zagnali enkrat na vsaki mreži, brez vzporednega reševanja drugih mrež. Časi so izhodišče za tretjo fazo, ne povprečje več ponovitev.
+
+\begin{table}[ht]
+\centering\small
+\setlength{\tabcolsep}{3.7pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+& & \multicolumn{2}{c}{Jacobi} & \multicolumn{2}{c}{Gauss-Seidel} & \multicolumn{2}{c}{Razmerje J/GS}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(l){7-8}
+Mreža & \(N\) & iteracije & \(t\,[s]\) & iteracije & \(t\,[s]\) & iter. & čas\\
+\midrule
+\MeritveVrstice
+\bottomrule
+\end{tabular}
+\caption{Izmerjen čas reševanja in število iteracij, \(d_k\le 10^{-6}\,\si{\degreeCelsius}\).}
+\label{tab:meritve}
+\end{table}
+
+Gauss-Seidlova metoda potrebuje približno polovico števila iteracij: izmerjeno razmerje iteracij Jacobi/GS je od \RazmerjeItMin{} do \RazmerjeItMax. Razmerje časov je od \RazmerjeCasMin{} do \RazmerjeCasMax. Čas ne sledi nujno razmerju števila iteracij, saj ima Gauss-Seidlova metoda podatkovno odvisnost znotraj iteracije, Jacobijeva pa bere samo prejšnji približek.
+
+Z zgoščevanjem mreže se poveča tako število vozlišč kot število iteracij. Od osnovne mreže do mreže \NajMreza{} se je število iteracij povečalo za faktor \NajIterJ{} pri Jacobijevi in \NajIterG{} pri Gauss-Seidlovi metodi; čas pa za faktor \NajCasJ{} oziroma \NajCasG. Pri prepolovitvi razmika mreže pričakujemo približno štirikrat več neznank in velik porast potrebnih iteracij. Meritve zato kažejo bistveno hitrejšo rast časa kot samo rast števila vozlišč. Razlike od idealiziranega skaliranja so povezane tudi z izbranim absolutnim kriterijem, pomnilniškim dostopom in obremenitvijo procesorja.
+
+\newpage
+\section{Preverjanje in primerjava rešitev}
+\subsection{Referenčni primer}
+Neodvisno smo preverili vseh 256 koeficientov matrike in vseh 16 elementov vektorja \(b\) glede na enačbo (9) projektnih navodil. Za predlogo s 16 vozlišči je Jacobi konvergiral v \ZgledJit{} iteracijah, Gauss-Seidel v \ZgledGit. Največji absolutni razliki od uradne tabele, zaokrožene na štiri decimalna mesta, sta \(\ZgledJerr\,\mathrm K\) in \(\ZgledGerr\,\mathrm K\). Od natančnejše direktne MATLAB rešitve sta največji odstopanji \(\ZgledJmat\,\mathrm K\) in \(\ZgledGmat\,\mathrm K\).
+
+Za vse mreže smo neodvisno ponovno sestavili A in b iz stranic celic ter robnih pogojev. Preverili smo zavrnitev podvojenega ID-ja, neveljavne povezljivosti, skrajšane binarne datoteke in neveljavnih CSR odmikov; sprejet je tudi ASCII vhod s premešanimi vrsticami vozlišč ter praznimi vrsticami. VTK smo uvozili z neodvisnim VTK bralnikom ter primerjali vse koordinate, celice in obe skalarni polji.
+
+\begin{table}[ht]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Mreža & \(\|T_G-T_J\|_\infty\) & \(e_J\) & \(e_G\) & \(r_J\) & \(r_G\)\\
+\midrule
+\KontroleVrstice
+\bottomrule
+\end{tabular}
+\caption{Razlika med metodama in napaki \(e=\|T-T_{\rm MATLAB}\|_\infty\) v K; \(r\) je neskalirana neskončna norma ostanka. --: direktna referenca ni na voljo.}
+\label{tab:kontrole}
+\end{table}
+Največja napaka na mrežah z razpoložljivo MATLAB referenco je \(\MaxMatJ\,\mathrm K\) za Jacobi in \(\MaxMatG\,\mathrm K\) za Gauss-Seidel. Pri osnovni mreži znaša največja razlika med rešitvama \(\OsRazlika\,\mathrm K\), pri \NajMreza{} pa \(\NajRazlika\,\mathrm K\). Tudi ob predpisanem kriteriju \(10^{-6}\) je razlika od kontrolne rešitve večja; toleranca spremembe meri korak iteracije, ne absolutne napake. Mreža r3 nima neodvisne direktne MATLAB rešitve.
+
+\subsection{Fizikalna presoja}
+Pri diskretni bilanci prestopa toplote seštejemo \(Q_g=h_g\Delta x\sum_{i\in g}(T_{\infty,g}-T_i)\) za vse štiri skupine. Na zunanjem robu je tok v telo, v kanalih iz telesa. Največja relativna napaka razmerja \(\left|\sum_g Q_g\right|/\sum_g|Q_g|\) je \(\MaxBilanca\). Vsa izračunana polja lopatice ostanejo med \SI{450}{\degreeCelsius} in \SI{1200}{\degreeCelsius}. Pri osnovni mreži je z Gauss-Seidlom \(T_{\min}=\OsTmin\,\si{\degreeCelsius}\) in \(T_{\max}=\OsTmax\,\si{\degreeCelsius}\) (približno pri \(x=\OsXmax\ \mathrm{mm}\), \(y=\OsYmax\ \mathrm{mm}\)). Maksimum presega mejo \SI{1000}{\degreeCelsius}; posebno pozornost bi namenili hlajenju izstopnega roba, kjer je temperatura visoka.
+
+\newpage
+\section{Vizualizacija temperaturnih polj}
+VTK datoteka osnovne mreže vsebuje obe skalarni polji \texttt{T\_GS} in \texttt{T\_Jacobi} kot \texttt{POINT\_DATA}; povezljivost štirikotnikov ohranja hladilne kanale. Enako barvno lestvico uporabimo za neposredno primerjavo temperatur. Razlika je prikazana na simetrični lestvici v K.
+
+\ifparaview
+\def\imeGS{slike/paraview_GS.png}
+\def\imeJ{slike/paraview_Jacobi.png}
+\def\imeR{slike/paraview_razlika.png}
+\def\virslik{Prikaz v ParaView.}
+\else
+\def\imeGS{slike/kontrola_GS.png}
+\def\imeJ{slike/kontrola_Jacobi.png}
+\def\imeR{slike/kontrola_razlika.png}
+\def\virslik{Kontrolni izris iz preverjene VTK datoteke v matplotlib (ne ParaView). Pred oddajo zamenjajte z izvozi iz ParaView.}
+\fi
+\begin{center}
+\includegraphics[width=.82\linewidth,height=4.5cm,keepaspectratio]{\imeGS}\\[-2pt]
+{\small (a) Gauss-Seidlova metoda}\\[3pt]
+\includegraphics[width=.82\linewidth,height=4.5cm,keepaspectratio]{\imeJ}\\[-2pt]
+{\small (b) Jacobijeva metoda}\\[3pt]
+\includegraphics[width=.82\linewidth,height=4.5cm,keepaspectratio]{\imeR}\\[-2pt]
+{\small (c) Razlika \(T_{\rm GS}-T_{\rm Jacobi}\)}\\[2pt]
+\captionof{figure}{Temperaturni polji in njuna razlika na osnovni mreži. \virslik}
+\end{center}
+\section{Zaključek}
+\StatusIzracuna{} Metodi dajeta numerično in fizikalno skladne rezultate. Gauss-Seidlova metoda potrebuje manj iteracij, čas pa je odvisen tudi od podatkovne odvisnosti in pomnilniškega dostopa. Serijsko jedro, VTK in meritve so osnova za paralelizacijo z OpenMP.
+
+{\small Vir: M. Brank, J. Kovačič, J. Povh, L. Kos, \textit{Izračun porazdelitve temperature v 2D prerezih}, projektna navodila v3, UL FS, 2026/27, razdelki 2.5, 2.6 in 5.}
+\end{document}
+
+

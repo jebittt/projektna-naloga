@@ -1,0 +1,6 @@
+OK: NAPAKA: Neveljavno/podvojeno vozlisce: 0;1,3
+OK: NAPAKA: Neveljaven ID oglisca: 0;0,4,99,1
+OK: NAPAKA: Napacna dolzina CSR datoteke.
+OK: NAPAKA: Napacni odmiki CSR.
+OK: sprejet veljaven vhod
+OK: maxit=1, zaznana nekonvergenca; VTK ni izdelan.

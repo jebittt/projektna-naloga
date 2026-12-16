@@ -1,0 +1,36 @@
+# Izključno lokalna gradiva in delovna dokumentacija
+/dokumentacija/
+/prejeta_gradiva/
+/faze/faza3/
+/faze/faza2/KONTROLNI_SEZNAM.md
+/phases/
+
+# MATLAB
+*.asv
+*.m~
+slprj/
+codegen/
+*.mex*
+
+# LaTeX – začasne datoteke (izvor in končni PDF sta vključena)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Urejevalniki in operacijski sistem
+.DS_Store
+Thumbs.db
+.vscode/
+
+# C++ in Python – lokalno prevajanje in predpomnilnik
+/faze/faza2/build/
+__pycache__/
+*.pyc

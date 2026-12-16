@@ -1,0 +1,6 @@
+primer_predloga_projekt : OK - ASCII, binarna geometrija, celoten A in b, VTK, konvergenca, temperature in kontrole
+lopatica_mreza : OK - ASCII, binarna geometrija, celoten A in b, VTK, konvergenca, temperature in kontrole
+lopatica_mreza_r1 : OK - ASCII, binarna geometrija, celoten A in b, VTK, konvergenca, temperature in kontrole
+lopatica_mreza_r2 : OK - ASCII, binarna geometrija, celoten A in b, VTK, konvergenca, temperature in kontrole
+lopatica_mreza_r3 : OK - ASCII, binarna geometrija, celoten A in b, VTK, konvergenca, temperature in kontrole
+Preverjenih 10 resitev.
